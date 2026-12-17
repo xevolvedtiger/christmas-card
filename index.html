@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pass the light</title>
+<meta name="claude:search" content="An interactive Christmas card. Tap three small paper-cut figures to light their lanterns of love, hope and joy, and a cold snowy village wakes up in colour with glowing windows, northern lights and a decorated tree. Ends with a Christmas message, music-box tune and stars to hang in the sky. A holiday e-card or animated greeting.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caprasimo&family=Figtree:wght@500;700&display=swap">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:#12283f;color:#fff;font:500 17px/1.5 Figtree,"Segoe UI",sans-serif;position:relative}
+svg,canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+canvas{pointer-events:none}
+header{position:absolute;inset:0 0 auto;padding:clamp(56px,7vh,76px) 22px 0;text-align:center;pointer-events:none;transition:opacity .35s;text-shadow:0 1px 10px #1b1238b0}
+header.out{opacity:0}
+h1{font:400 clamp(33px,5.4vw,52px)/1.05 Caprasimo,Georgia,serif;margin:0 auto 12px;max-width:17em;text-wrap:balance}
+p{margin:0 auto;max-width:34em;text-wrap:balance}
+#from{margin-top:8px;font-weight:700}
+#from:empty{display:none}
+.fig{cursor:pointer;outline:none}
+.fig .ring{opacity:0}
+.fig:focus-visible .ring{opacity:1}
+.fig text{font:400 25px Caprasimo,Georgia,serif;text-anchor:middle}
+button{min-height:44px;padding:0 18px;border:0;border-radius:22px;background:#fff;color:#3b1646;font:700 16px Figtree,"Segoe UI",sans-serif;cursor:pointer}
+button:focus-visible{outline:3px solid #ffd45e;outline-offset:3px}
+#snd{position:absolute;top:10px;right:12px;background:#0b1d30b0;color:#fff}
+footer{position:absolute;inset:auto 0 max(12px,env(safe-area-inset-bottom));display:flex;gap:10px;justify-content:center}
+footer[hidden]{display:none}
+#again{background:#3b1646;color:#fff}
+.cap button,.cap footer{display:none}
+.cap header{transition:none;padding-top:40px}
+@media(max-height:560px){h1{font-size:26px;margin-bottom:4px}header{padding-top:12px}p{font-size:15px;line-height:1.35}}
+@media(prefers-reduced-motion:reduce){header{transition:none}}
+</style>
+</head>
+<body>
+<svg id="s" viewBox="0 0 2400 900" preserveAspectRatio="xMidYMax slice" aria-label="A snowy village at night with three figures holding lanterns"></svg>
+<canvas id="c" aria-hidden="true"></canvas>
+<header id="hd" aria-live="polite"><h1 id="h"></h1><p id="p"></p><p id="from"></p></header>
+<button id="snd" aria-pressed="true">Sound on</button>
+<footer id="ft" hidden><button id="star">Hang a star</button><button id="again">Light it again</button></footer>
+<script>
+{
+// ---------- The words. Change these, then rebuild the email picture (see README). ----------
+const FROM = '';   // sign-off under the last message, e.g. 'With love, Sam'
+const WORDS = {
+  start: ['One small light is looking for a home', 'The village has gone quiet. Tap a lantern to pass the light on.'],
+  love: ['Love', 'For every hand that reached out before anyone had to ask.'],
+  hope: ['Hope', 'For the dark mornings we walked into anyway, and the light that came back.'],
+  joy: ['Joy', 'For the laughter that slipped in on the busiest days.'],
+  end: ['Merry Christmas', 'At some point this year, you were the light in someone’s window. May all of it find its way back to you.']
+};
+// A name in the link (…#Maya) makes the last line personal.
+let who = ''; try { who = decodeURIComponent(location.hash.slice(1)).replace(/[-_]/g, ' ').trim().slice(0, 24) } catch {}
+// --------------------------------------------------------------------------------------------
+
+const $ = i => document.getElementById(i), svg = $('s'), still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const clamp = x => Math.max(0, Math.min(1, x)), ease = x => x * x * (3 - 2 * x), mix = (a, b, k) => a + (b - a) * k;
+let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+const hex = h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16));
+const lerpC = (a, b, k) => { const A = hex(a), B = hex(b); return `rgb(${A.map((v, i) => Math.round(mix(v, B[i], k)))})` };
+
+// Each colour: cold, warm, and which light brings it back ('all' is the average)
+const PAL = {
+  sky1: ['#12283f', '#2b1650', 'all'], sky2: ['#24485f', '#8a2f6b', 'all'], sky3: ['#5c8796', '#ff9d7e', 'all'],
+  far: ['#41697a', '#b04a78', 'all'], mid: ['#8fb0bb', '#f5b3ab', 'all'], snow: ['#adc6cd', '#fff1e8', 'all'], shade: ['#8dadb8', '#f2c3bf', 'all'],
+  wood: ['#24444f', '#0c4a48', 'all'], roof: ['#bcd1d6', '#ffffff', 'all'], dark: ['#1b3643', '#4a1a3f', 'all'],
+  a: ['#4d7180', '#cf2f45', 'love'], b: ['#57808d', '#f0a02f', 'love'], c: ['#446a7a', '#1c8c88', 'love'], d: ['#5f8793', '#f27a92', 'love'],
+  win: ['#1d3a49', '#ffe08a', 'love'],
+  tree: ['#23505a', '#12805c', 'joy'], tree2: ['#1b424d', '#0b6149', 'joy'], cap: ['#b7cdd3', '#ffffff', 'joy'],
+  love: ['#54788a', '#d62848', 'love'], hope: ['#4b7482', '#2f86dd', 'hope'], joy: ['#5d8390', '#f5a623', 'joy'],
+  skin: ['#a9c0c6', '#ffd9bd', 'all']
+};
+const V = n => `var(--${n})`;
+const CX = 1200;
+const glow = (id, col) => `<radialGradient id="${id}"><stop offset="0" stop-color="${col}" stop-opacity=".85"/><stop offset=".35" stop-color="${col}" stop-opacity=".3"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></radialGradient>`;
+const pine = (x, y, h) => `<path d="M${x} ${y - h}Q${x + h * .1} ${y - h * .4} ${x + h * .27} ${y}H${x - h * .27}Q${x - h * .1} ${y - h * .4} ${x} ${y - h}" fill="${V('wood')}"/><path d="M${x} ${y - h}q${h * .05} ${h * .22} ${h * .11} ${h * .34}q${-h * .06} ${-h * .05} ${-h * .1} 0q${-h * .05} ${-h * .05} ${-h * .12} 0q${h * .07} ${-h * .12} ${h * .11} ${-h * .34}" fill="${V('roof')}"/>`;
+
+const wins = [];   // [distance from centre]
+const house = (x, y, w, h, col, kind) => {
+  const r = h * .62, o = w * .1, win = (wx, wy, ww, wh) => { wins.push(Math.abs(wx - CX)); const a = ww / 2;
+    return `<path class="w" d="M${wx - a} ${wy + wh}v${-wh + a}a${a} ${a} 0 0 1 ${ww} 0v${wh - a}z" fill="${V('win')}"/><path d="M${wx} ${wy}v${wh}M${wx - a} ${wy + wh * .55}h${ww}" stroke="${V(col)}" stroke-width="3"/><rect x="${wx - a - 3}" y="${wy + wh}" width="${ww + 6}" height="5" rx="2" fill="${V('roof')}"/>`; };
+  let g = `<g><path d="M${x + w * .2} ${y - h - r * .95}h${w * .13}v${r * .7}h${-w * .13}z" fill="${V('dark')}"/><path d="M${x + w * .17} ${y - h - r * .95}h${w * .19}v-8q${-w * .09} -9 ${-w * .19} 0z" fill="${V('roof')}"/>`;
+  g += `<path d="M${x - w / 2} ${y + 30}V${y - h}L${x} ${y - h - r}L${x + w / 2} ${y - h}V${y + 30}z" fill="${V(col)}"/><path d="M${x + w * .22} ${y + 30}V${y - h - r * .5}L${x + w / 2} ${y - h}V${y + 30}z" fill="${V('dark')}" opacity=".22"/>`;
+  g += `<path d="M${x - w / 2 - o} ${y - h + 10}L${x} ${y - h - r - 14}L${x + w / 2 + o} ${y - h + 10}q-9 12 -19 -3L${x} ${y - h - r + 11}L${x - w / 2 - o + 19} ${y - h + 7}q-10 15 -19 3z" fill="${V('roof')}"/>`;
+  g += win(x, y - h - r * .3, w * .17, h * .24);
+  g += win(x - w * .25, y - h * .68, w * .2, h * .36) + (kind ? win(x + w * .25, y - h * .68, w * .2, h * .36) : '');
+  if (!kind) g += `<path d="M${x + w * .1} ${y + 4}v${-h * .44}a${w * .13} ${w * .13} 0 0 1 ${w * .26} 0v${h * .44}z" fill="${V('dark')}"/><circle cx="${x + w * .23}" cy="${y - h * .42}" r="${w * .06}" fill="none" stroke="${V('tree')}" stroke-width="5"/>`;
+  else g += win(x - w * .25, y - h * .22, w * .2, h * .2) + win(x + w * .25, y - h * .22, w * .2, h * .2);
+  return g + '</g>';
+};
+
+const tiers = [[462, 575, 78], [525, 655, 112], [600, 745, 150]];
+let tree = `<path d="M${CX - 17} 730h34v45h-34z" fill="${V('dark')}"/>`;
+[...tiers].reverse().forEach(([a, b, w]) => {
+  const top = a - 62, x = CX;
+  tree += `<path d="M${x} ${top}Q${x + w * .35} ${b - 50} ${x + w} ${b}q${-w * .2} 17 ${-w * .4} 3q${-w * .3} 20 ${-w * .6} 3q${-w * .3} 17 ${-w * .6} -3q${-w * .2} 14 ${-w * .4} -3Q${x - w * .35} ${b - 50} ${x} ${top}" fill="${V('tree')}"/>
+  <path d="M${x} ${top}Q${x + w * .35} ${b - 50} ${x + w} ${b}q${-w * .2} 17 ${-w * .4} 3Q${x + w * .25} ${b - 60} ${x} ${top}" fill="${V('tree2')}"/>
+  <path d="M${x} ${top}q${w * .13} 46 ${w * .34} 74q${-w * .17} -7 ${-w * .25} 3q${-w * .14} -12 ${-w * .26} 1q${-w * .06} -8 ${-w * .19} -2q${w * .24} -28 ${w * .36} -76" fill="${V('cap')}"/>`;
+});
+const bulbs = [];
+tiers.forEach(([a, b, w], j) => { const n = 5 + j * 2; for (let i = 0; i < n; i++) { const u = (i + .5) / n * 2 - 1; bulbs.push([CX + u * w * .66, b - 34 + (1 - u * u) * 22 + (j ? 0 : -2), ['#ff5470', '#ffd45e', '#fff', '#7be0ff', '#ff9d3c'][(i + j) % 5]]) } });
+bulbs.sort((a, b) => b[1] - a[1]);
+
+// The three lantern bearers
+const fig = (id, x, y, hat) => `<g class="fig" id="${id}" role="button" tabindex="0" aria-label="Light the lantern of ${id}" aria-pressed="false">
+ <rect x="${x - 63}" y="${y - 195}" width="126" height="236" fill="transparent"/><rect class="ring" x="${x - 61}" y="${y - 192}" width="122" height="232" rx="26" fill="none" stroke="#fff" stroke-width="4"/>
+ <ellipse cx="${x}" cy="${y}" rx="58" ry="10" fill="${V('shade')}"/><g class="bd">
+ <path d="M${x} ${y - 142}C${x + 44} ${y - 138} ${x + 40} ${y - 62} ${x + 52} ${y - 4}Q${x} ${y + 12} ${x - 52} ${y - 4}C${x - 40} ${y - 62} ${x - 44} ${y - 138} ${x} ${y - 142}" fill="${V(id)}"/>
+ <path d="M${x + 8} ${y - 141}C${x + 44} ${y - 132} ${x + 40} ${y - 62} ${x + 52} ${y - 4}q-13 5 -26 6C${x + 24} ${y - 60} ${x + 30} ${y - 100} ${x + 8} ${y - 141}" fill="${V('dark')}" opacity=".25"/>
+ ${hat}<ellipse cx="${x}" cy="${y - 103}" rx="25" ry="24" fill="${V('skin')}"/>
+ <path d="M${x - 29} ${y - 78}q29 17 58 0l2 13q-31 16 -62 0z" fill="${V('cap')}"/>
+ <g class="zz" stroke="#3b1646" stroke-width="3" fill="none" stroke-linecap="round"><path d="M${x - 14} ${y - 103}q4 4 8 0M${x + 6} ${y - 103}q4 4 8 0M${x - 3} ${y - 91}h6"/></g>
+ <g class="aw" opacity="0"><circle cx="${x - 10}" cy="${y - 104}" r="3.6" fill="#3b1646"/><circle cx="${x + 10}" cy="${y - 104}" r="3.6" fill="#3b1646"/><path d="M${x - 6} ${y - 95}q6 8 12 0" stroke="#3b1646" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="${x - 17}" cy="${y - 96}" r="4.5" fill="#ff8d8d"/><circle cx="${x + 17}" cy="${y - 96}" r="4.5" fill="#ff8d8d"/></g>
+ <circle class="gl" cx="${x}" cy="${y - 30}" r="105" fill="url(#gw)" opacity="0"/>
+ <path d="M${x - 9} ${y - 52}a9 9 0 0 1 18 0" fill="none" stroke="${V('dark')}" stroke-width="4"/><path d="M${x - 14} ${y - 52}h28l5 8h-38zM${x - 17} ${y - 10}h34v7h-34z" fill="${V('dark')}"/>
+ <rect x="${x - 15}" y="${y - 44}" width="30" height="34" fill="#33535f"/><rect class="gls" x="${x - 15}" y="${y - 44}" width="30" height="34" fill="#ffd45e" opacity="0"/>
+ <path class="fl" d="M${x} ${y - 39}q9 13 0 24q-9 -11 0 -24" fill="#fff" opacity="0"/><path d="M${x - 15} ${y - 44}v34M${x + 15} ${y - 44}v34" stroke="${V('dark')}" stroke-width="3"/>
+ <circle cx="${x - 22}" cy="${y - 48}" r="8" fill="${V('cap')}"/><circle cx="${x + 22}" cy="${y - 48}" r="8" fill="${V('cap')}"/></g>
+ <text x="${x}" y="${y + 31}" fill="#3b1646">${id[0].toUpperCase() + id.slice(1)}</text></g>`;
+const FX = { love: CX - 132, hope: CX, joy: CX + 132 }, FY = 792;
+const hats = {
+  love: `<path d="M${FX.love - 33} ${FY - 118}q33 -54 66 0l-5 8q-28 -18 -56 0z" fill="${V('love')}"/><path d="M${FX.love} ${FY - 141}c-24 -18 -12 -34 0 -22c12 -12 24 4 0 22" fill="${V('love')}"/>`,
+  hope: `<path d="M${FX.hope - 32} ${FY - 114}Q${FX.hope - 14} ${FY - 170} ${FX.hope + 30} ${FY - 176}Q${FX.hope + 18} ${FY - 150} ${FX.hope + 32} ${FY - 114}q-32 -20 -64 0" fill="${V('hope')}"/><circle cx="${FX.hope + 31}" cy="${FY - 176}" r="9" fill="${V('cap')}"/>`,
+  joy: `<path d="M${FX.joy - 30} ${FY - 116}a30 32 0 0 1 60 0q-30 -16 -60 0" fill="${V('love')}"/><path d="M${FX.joy - 33} ${FY - 112}q33 -22 66 0l-2 -11q-31 -20 -62 0z" fill="${V('cap')}"/><circle cx="${FX.joy}" cy="${FY - 152}" r="12" fill="${V('cap')}"/>`
+};
+const bunny = (x, y, f) => `<g class="bun"><path d="M${x - 7} ${y - 34}q-13 -34 -3 -38q10 2 9 36M${x + 5} ${y - 34}q3 -36 13 -34q8 6 -5 38" fill="${f}"/><ellipse cx="${x}" cy="${y - 24}" rx="18" ry="17" fill="${f}"/><circle cx="${x - 6}" cy="${y - 26}" r="2.6" fill="#3b1646"/><circle cx="${x + 6}" cy="${y - 26}" r="2.6" fill="#3b1646"/><path d="M${x - 3} ${y - 20}h6l-3 4z" fill="#ff6f86"/></g>`;
+
+const H = [[-172, 672, 104, 92, 'a', 0], [172, 672, 104, 84, 'b', 0], [-318, 684, 124, 128, 'c', 1], [320, 686, 130, 138, 'd', 1], [-486, 694, 150, 104, 'd', 0], [492, 696, 146, 112, 'a', 0], [-660, 690, 130, 146, 'b', 1], [668, 690, 140, 104, 'c', 0], [-838, 684, 156, 110, 'a', 0], [846, 682, 128, 142, 'b', 1], [-1010, 676, 132, 128, 'c', 1], [1020, 674, 150, 104, 'd', 0]];
+const houses = H.map(([dx, ...r]) => house(CX + dx, ...r)).join('');
+let stars = ''; for (let i = 0; i < 120; i++) stars += `<circle cx="${(rnd() * 2400).toFixed()}" cy="${(rnd() * 430).toFixed()}" r="${(1 + rnd() * 1.9).toFixed(1)}"/>`;
+const STAR = (x, y, r) => { let d = ''; for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8 - Math.PI / 2, k = i % 2 ? r * .28 : i % 4 ? r * .55 : r; d += (i ? 'L' : 'M') + (x + Math.cos(a) * k).toFixed(1) + ' ' + (y + Math.sin(a) * k).toFixed(1) } return d + 'z' };
+
+svg.innerHTML = `<defs><linearGradient id="sk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${V('sky1')}"/><stop offset=".5" stop-color="${V('sky2')}"/><stop offset=".78" stop-color="${V('sky3')}"/></linearGradient>
+<linearGradient id="au" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4dffc0" stop-opacity="0"/><stop offset=".72" stop-color="#4dffc0" stop-opacity=".38"/><stop offset="1" stop-color="#c8ffe0" stop-opacity=".05"/></linearGradient>${glow('gw', '#ffd45e')}${glow('gs', '#fff3c4')}</defs>
+<rect id="sky" width="2400" height="900" fill="url(#sk)"/><g fill="#fff" id="st" pointer-events="none">${stars}</g><g id="au0" pointer-events="none">${'<path class="au" fill="url(#au)"/>'.repeat(3)}</g><g id="wish" pointer-events="none"></g>
+<g pointer-events="none"><path d="M0 610Q160 500 330 560T640 500T930 560T1210 490T1500 560T1800 480T2100 560T2400 510V900H0z" fill="${V('far')}"/>
+<path d="M0 640Q300 570 620 640T1200 625T1790 640T2400 620V900H0z" fill="${V('mid')}"/>
+${[-1120, -930, -750, -575, -400, -245, 245, 408, 580, 760, 935, 1130].map((d, i) => pine(CX + d, 672 + i % 3 * 6, 130 + i * 37 % 70)).join('')}${houses}<g id="smk" fill="${V('roof')}"></g>
+<path d="M0 690Q300 660 640 692T1200 672T1760 694T2400 676V900H0z" fill="${V('shade')}"/><path d="M0 730Q400 690 800 728T1200 720T1620 730T2400 715V900H0z" fill="${V('snow')}"/>
+<ellipse cx="${CX}" cy="772" rx="130" ry="13" fill="${V('shade')}"/><circle id="tg" cx="${CX}" cy="610" r="250" fill="url(#gw)" opacity="0"/>${tree}
+${bulbs.map(b => `<circle class="bu" cx="${b[0].toFixed(1)}" cy="${b[1].toFixed(1)}" r="8" fill="${b[2]}"/>`).join('')}</g>
+<g pointer-events="none">${bunny(CX - 66, 778, '#fff')}${bunny(CX + 66, 778, '#d98a5b')}</g>
+<path d="M0 862Q600 838 1200 856T2400 846V900H0z" fill="${V('shade')}" pointer-events="none"/>
+${Object.keys(FX).map(k => fig(k, FX[k], FY, hats[k])).join('')}
+<g id="sp" pointer-events="none"><circle r="80" fill="url(#gs)"/><path d="${STAR(0, 0, 17)}" fill="#fff6d2"/></g>`;
+
+const q = c => [...svg.querySelectorAll(c)], W = q('.w'), B = q('.bu'), A = q('.au'), BN = q('.bun'), F = {};
+for (const k in FX) { const g = $(k), o = { g }; for (const c of ['bd', 'zz', 'aw', 'gl', 'gls', 'fl']) o[c] = g.querySelector('.' + c); F[k] = o }
+const maxD = 1200, HOME = [CX, 372], TOP = [CX, 394];
+const S = { love: 0, hope: 0, joy: 0, fin: 0, x: HOME[0], y: HOME[1] };
+
+// Snow and confetti on canvas, worked out from the clock so it can loop exactly
+const cv = $('c'), g2 = cv.getContext('2d'); let cw = 0, ch = 0;
+const size = () => { const d = Math.min(2, devicePixelRatio || 1); cw = innerWidth; ch = innerHeight; cv.width = cw * d; cv.height = ch * d; g2.setTransform(d, 0, 0, d, 0, 0) };
+const FL = Array.from({ length: 130 }, () => [rnd(), rnd(), 1 + (rnd() * 2 | 0), 1 + rnd() * 2.4, rnd() * 6.3]);
+const CF = Array.from({ length: 70 }, () => [rnd(), rnd(), rnd() * 6, rnd()]);
+const LOOP = 14;
+let last = '';
+function render(t, s = S) {
+  const all = (s.love + s.hope + s.joy) / 3, key = [s.love, s.hope, s.joy].join();
+  if (key !== last) { last = key; for (const n in PAL) { const [a, b, k] = PAL[n]; svg.style.setProperty('--' + n, n === 'win' ? a : lerpC(a, b, k === 'all' ? all : s[k])) }
+    W.forEach((w, i) => { const k = clamp(s.love * 1.9 - wins[i] / maxD * .9); w.style.fill = lerpC(PAL.win[0], PAL.win[1], k) });
+    $('st').setAttribute('opacity', .3 + .7 * s.hope);
+    $('au0').setAttribute('opacity', s.hope) }
+  if (s.hope > 0) A.forEach((p, j) => { let a = '', b = ''; const base = 285 + j * 62, hgt = 210 - j * 30; for (let x = 0; x <= 2400; x += 60) { const ph = x / (190 + j * 60) + j * 2, y = base + Math.sin(ph + Math.sin(t * Math.PI * 2 / LOOP + j) * .9) * 34 + Math.sin(x / 90 + j) * 9 - x * .03 * (j - 1); a += (x ? 'L' : 'M') + x + ' ' + (y - hgt).toFixed(1); b = 'L' + x + ' ' + y.toFixed(1) + b } p.setAttribute('d', a + b + 'z') });
+  B.forEach((b, i) => { const k = clamp(s.joy * (B.length + 5) / 5 - i / 5); b.setAttribute('r', (k * (8 + Math.sin(k * Math.PI) * 6)).toFixed(1)); b.setAttribute('opacity', k * .5 + .5 * k * (.8 + .2 * Math.sin(t * Math.PI * 2 * 10 / LOOP + i * 2))) });
+  $('tg').setAttribute('opacity', s.joy * .6);
+  BN.forEach((b, i) => { const k = clamp(s.joy * 2 - .6 - i * .3); b.setAttribute('transform', `translate(0 ${(60 * (1 - k) - Math.abs(Math.sin(t * Math.PI * 6 / LOOP + i)) * 7 * k).toFixed(1)})`); b.setAttribute('opacity', k > 0 ? 1 : 0) });
+  let m = ''; if (s.love > 0) H.forEach(([dx, y, w, h], i) => { for (let j = 0; j < 3; j++) { const u = (t * 4 / LOOP + j / 3 + i * .17) % 1; m += `<circle cx="${(CX + dx + w * .265 + Math.sin(u * 5) * 8 + u * 16).toFixed(1)}" cy="${(y - h * 1.6 - 14 - u * 66).toFixed(1)}" r="${(4 + u * 9).toFixed(1)}" opacity="${(s.love * .55 * (1 - u)).toFixed(2)}"/>` } });
+  $('smk').innerHTML = m;
+  for (const k in F) { const f = F[k], v = s[k], lit = clamp(v * 5), fk = 1 + .12 * Math.sin(t * Math.PI * 2 * 12 / LOOP + FX[k]);
+    f.gl.setAttribute('opacity', lit * .95); f.gls.setAttribute('opacity', lit); f.fl.setAttribute('opacity', lit * Math.min(1, fk)); f.zz.setAttribute('opacity', 1 - lit); f.aw.setAttribute('opacity', lit);
+    const hop = Math.abs(Math.sin(v * Math.PI * 3)) * 16 * (1 - v) + Math.abs(Math.sin(t * Math.PI * 8 / LOOP + FX[k])) * 6 * s.fin; f.bd.setAttribute('transform', `translate(0 ${(-hop).toFixed(1)})`) }
+  const pu = 1 + .12 * Math.sin(t * Math.PI * 2 * 8 / LOOP); $('sp').setAttribute('transform', `translate(${s.x.toFixed(1)} ${(s.y + Math.sin(t * Math.PI * 2 * 5 / LOOP) * 6 * (1 - s.fin)).toFixed(1)}) scale(${(pu * (1 + s.fin * 1.1)).toFixed(3)})`);
+  g2.clearRect(0, 0, cw, ch); g2.fillStyle = '#fff'; const n = Math.min(130, 45 + cw / 14);
+  for (let i = 0; i < n; i++) { const [a, b, v, r, p] = FL[i], y = (b + t * v / LOOP) % 1 * (ch + 20) - 10; g2.globalAlpha = .35 + r * .18; g2.beginPath(); g2.arc(a * cw + Math.sin(t * Math.PI * 4 / LOOP + p) * 14, y, r, 0, 7); g2.fill() }
+  if (s.joy > 0 && s.joy < 1) CF.forEach(([a, b, r, c], i) => { const k = s.joy, up = ch * .72 - Math.sin(k * 2.4) * ch * (.25 + b * .4), x = cw / 2 + (a - .5) * Math.min(cw, 900) * Math.sqrt(k) * 1.3; g2.globalAlpha = clamp((1 - k) * 4); g2.fillStyle = bulbs[i % 5][2]; g2.save(); g2.translate(x, up + k * k * 140); g2.rotate(r + k * 9 * (c - .5)); g2.fillRect(-5, -3, 10, 6 * Math.abs(Math.cos(k * 14 + r)) + 1); g2.restore() });
+  g2.globalAlpha = 1;
+}
+const put = k => { const [h, p] = WORDS[k]; $('h').textContent = k === 'end' && who ? h + ', ' + who : h; $('p').textContent = p; $('from').textContent = k === 'end' ? FROM : '' };
+const say = k => { $('hd').className = 'out'; setTimeout(() => { put(k); $('hd').className = '' }, still ? 0 : 350) };
+
+// Sound: a small music box
+let ac, on = true;
+const note = (f, at, len = 1.6, vol = .12) => { if (!on) return; try { ac ??= new (window.AudioContext || webkitAudioContext)(); ac.resume(); const T = ac.currentTime + at; [[1, 1], [3.01, .22], [5.4, .07]].forEach(([m, v]) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f * m; g.gain.setValueAtTime(0, T); g.gain.linearRampToValueAtTime(vol * v, T + .008); g.gain.exponentialRampToValueAtTime(.0001, T + len / Math.sqrt(m)); o.connect(g).connect(ac.destination); o.start(T); o.stop(T + len + .05) }) } catch {} };
+const hz = n => 440 * 2 ** ((n - 69) / 12), ARP = { love: [60, 64, 67, 72], hope: [65, 69, 72, 77], joy: [67, 71, 74, 79, 83] };
+const silent = () => { let b = .4; for (const [n, d] of [[79, 1.5], [81, .5], [79, 1], [76, 3], [79, 1.5], [81, .5], [79, 1], [76, 3], [86, 2], [86, 1], [83, 3], [84, 2], [84, 1], [79, 3]]) { note(hz(n), b * .62, 2.2); b += d } [48, 48, 48, 48, 55, 55, 48, 48].forEach((n, i) => [0, 7, 12].forEach((k, j) => note(hz(n + k), (.4 + i * 3 + j) * .62, 1.8, .06))) };
+
+// Playing the card
+const wait = ms => new Promise(r => setTimeout(r, still ? 0 : ms));
+const tween = (ms, f) => new Promise(r => { if (still) { f(1); return r() } const t0 = performance.now(); (function go() { const k = clamp((performance.now() - t0) / ms); f(ease(k)); k < 1 ? requestAnimationFrame(go) : r() })() });
+const fly = (to, ms) => { const a = [S.x, S.y]; return tween(ms, k => { S.x = mix(a[0], to[0], k); S.y = mix(a[1], to[1], k) - Math.sin(k * Math.PI) * 40 }) };
+const queue = []; let busy = false, done = false;
+async function play() {
+  if (busy) return; busy = true;
+  while (queue.length) { const k = queue.shift(); await fly([FX[k], FY - 28], 800); say(k); ARP[k].forEach((n, i) => note(hz(n), i * .13)); const grow = tween(3000, v => S[k] = v); await wait(900); await fly(HOME, 900); await grow; await wait(900) }
+  if (S.love + S.hope + S.joy > 2.99 && !done) { await wait(900); silent(); fly(TOP, 1200); say('end'); await tween(1600, v => S.fin = v); done = true; $('ft').hidden = false }
+  busy = false;
+}
+const light = k => { const g = F[k].g; if (g.getAttribute('aria-pressed') === 'true') return; g.setAttribute('aria-pressed', 'true'); queue.push(k); play() };
+for (const k in F) { F[k].g.addEventListener('click', () => light(k)); F[k].g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); light(k) } }) }
+const hang = (x, y) => { const r = 10 + Math.random() * 12; $('wish').insertAdjacentHTML('beforeend', `<circle cx="${x}" cy="${y}" r="${r * 2.6}" fill="url(#gs)"/><path d="${STAR(x, y, r)}" fill="#fff6d2"/>`); note(hz([72, 74, 76, 79, 81, 84][Math.random() * 6 | 0]), 0) };
+$('sky').addEventListener('click', e => { if (!done) return; const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()); hang(p.x, p.y) });
+$('star').onclick = () => { const w = innerWidth / svg.getScreenCTM().a, s = Math.random() < .5 ? -1 : 1; hang(CX + s * w * (.12 + Math.random() * .34), 300 + Math.random() * 190) };
+$('again').onclick = () => { done = false; $('ft').hidden = true; $('wish').innerHTML = ''; say('start'); const a = { ...S }; tween(1200, k => { for (const n of ['love', 'hope', 'joy', 'fin']) S[n] = a[n] * (1 - k); S.x = mix(a.x, HOME[0], k); S.y = mix(a.y, HOME[1], k) }).then(() => { for (const k in F) F[k].g.setAttribute('aria-pressed', 'false') }) };
+$('snd').onclick = e => { on = !on; e.target.textContent = on ? 'Sound on' : 'Sound off'; e.target.setAttribute('aria-pressed', on); if (ac) on ? ac.resume() : ac.suspend() };
+
+size(); addEventListener('resize', size); put('start');
+let manual = false; // tools/make-gif.cjs drives the frames itself
+window.card = { S, LOOP, HOME, TOP, FX, FY, put, render, stop() { manual = true; document.body.className = 'cap' } };
+(function tick(n) { if (!manual) { render(still ? 3 : (n || 0) / 1000); requestAnimationFrame(tick) } })(0);
+}
+</script>
+</body>
+</html>
